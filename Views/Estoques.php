@@ -11,7 +11,8 @@ require "Components/Header.php";
     <div class="d-flex gap-3">
         <form method="get">
             <button type="submit"
-                class="btn btn-custom <?= isset($_GET["estoque"]) && $_GET["estoque"] != '' ? "" : "active" ?>">Geral</button>
+                class="btn btn-custom <?= isset($_GET["estoque"]) && $_GET["estoque"] != '' ? "" : "active" ?>"
+                data-stock-id="">Geral</button>
         </form>
 
         <?php
@@ -23,7 +24,7 @@ require "Components/Header.php";
 
                 echo "<form method='get'>
                     <input type='hidden' name='estoque' value='$ID'/>
-                    <button type='submit' class='btn btn-custom $active'>$name</button>
+                    <button type='submit' class='btn btn-custom $active' data-stock-id='$ID'>$name</button>
                 </form>";
             }
         }
@@ -346,7 +347,7 @@ require "Components/Header.php";
 
     const exportar = document.getElementById("exportar");
     exportar.addEventListener("click", () => {
-        const estoque = document.querySelector("button.active").textContent;
+        const estoque = document.querySelector("button.active[data-stock-id]").dataset.stockId;
         const codigo = inputCodigo.value;
         const importadora = inputImportadora.value;
         const alerta = inputAlerta.value;
