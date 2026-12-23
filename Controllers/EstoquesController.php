@@ -235,24 +235,24 @@ class EstoquesController extends _Controller
     public function exportar()
     {
         $estoque_ID = null;
-        if (isset($_GET["estoque"]) && $_GET["estoque"] != "") {
-            $estoque_ID = $_GET["estoque"];
+        if (isset($_GET["estoque"]) && in_array((string) $_GET["estoque"], ["1", "2", "3"], true)) {
+            $estoque_ID = (int) $_GET["estoque"];
         }
 
         $nestJsEndpointPath = "/products";
-        // Ajuste: 1 agora é Galpão, 2 agora é Loja
-        if ($estoque_ID == 1) {
-            $nestJsEndpointPath = "/products/galpao";
-        } elseif ($estoque_ID == 2) {
-            $nestJsEndpointPath = "/products/loja";
+        if ($estoque_ID !== null) {
+            $nestJsEndpointPath = "/products/" . $estoque_ID;
         }
 
         $queryParams = [];
-        if (isset($_COOKIE["codigo"]) && $_COOKIE["codigo"] != "") {
-            $queryParams["code"] = $_COOKIE["codigo"];
+        if (isset($_GET["codigo"]) && $_GET["codigo"] != "") {
+            $queryParams["code"] = $_GET["codigo"];
         }
         if (isset($_GET["importadora"]) && $_GET["importadora"] != "") {
-            $queryParams["importer"] = $_GET["importer"];
+            $queryParams["importer"] = $_GET["importadora"];
+        }
+        if (isset($_GET["alerta"]) && $_GET["alerta"] != "") {
+            $queryParams["alerta"] = $_GET["alerta"];
         }
         // Removemos o limite fixo aqui, pois vamos iterar por todas as páginas
         // $queryParams["limit"] = 999999; 
@@ -311,18 +311,20 @@ class EstoquesController extends _Controller
 
                         $mappedProduct["dias_em_estoque"] = $productData["daysInStock"] ?? 0;
 
-                        // Inicializa quantidades do galpão e loja
-                        $mappedProduct["quantity_galpao"] = 0;
+                        // Inicializa as quantidades dos três estoques
+                        $mappedProduct["quantity_galpao_1"] = 0;
+                        $mappedProduct["quantity_galpao_2"] = 0;
                         $mappedProduct["quantity_loja"] = 0;
 
                         if (isset($productData["quantity_in_stock"]) && is_array($productData["quantity_in_stock"])) {
                             foreach ($productData["quantity_in_stock"] as $stockEntry) {
                                 if (isset($stockEntry["stock_ID"]) && isset($stockEntry["quantity"])) {
-                                    // Ajuste: 1 agora é Galpão, 2 agora é Loja
-                                    if ($stockEntry["stock_ID"] == 1) { // Galpão
-                                        $mappedProduct["quantity_galpao"] = $stockEntry["quantity"];
+                                    if ($stockEntry["stock_ID"] == 1) {
+                                        $mappedProduct["quantity_galpao_1"] += $stockEntry["quantity"];
+                                    } elseif ($stockEntry["stock_ID"] == 3) {
+                                        $mappedProduct["quantity_galpao_2"] += $stockEntry["quantity"];
                                     } elseif ($stockEntry["stock_ID"] == 2) { // Loja
-                                        $mappedProduct["quantity_loja"] = $stockEntry["quantity"];
+                                        $mappedProduct["quantity_loja"] += $stockEntry["quantity"];
                                     }
                                 }
                             }
@@ -343,20 +345,42 @@ class EstoquesController extends _Controller
             return;
         }
 
-        // Headers para o Excel, agora incluindo "Dias Em Estoque"
-        $excelHeaders = ["Código", "Descrição", "Quantidade Galpão", "Quantidade Loja", "Importadora", "Dias Em Estoque"];
+        $stockLabels = [1 => "Galpão 1", 2 => "Loja", 3 => "Galpão 2"];
+        $excelHeaders = ["Código", "Descrição"];
+        if ($estoque_ID === null) {
+            $excelHeaders[] = "Quantidade Galpão 1";
+            $excelHeaders[] = "Quantidade Galpão 2";
+            $excelHeaders[] = "Quantidade Loja";
+        } else {
+            $excelHeaders[] = "Quantidade " . $stockLabels[$estoque_ID];
+        }
+        $excelHeaders[] = "Importadora";
+        $excelHeaders[] = "Dias Em Estoque";
 
         PhpExporter::exportToExcel(
             $excelHeaders,
-            array_map(function ($product) {
-                return [
+            array_map(function ($product) use ($estoque_ID) {
+                $row = [
                     $product["code"],
                     $product["description"],
-                    $product["quantity_galpao"],
-                    $product["quantity_loja"],
-                    $product["importer"],
-                    $product["daysInStock"] // Valor de "Dias Em Estoque"
                 ];
+
+                if ($estoque_ID === null) {
+                    $row[] = $product["quantity_galpao_1"];
+                    $row[] = $product["quantity_galpao_2"];
+                    $row[] = $product["quantity_loja"];
+                } else {
+                    $quantityKey = [
+                        1 => "quantity_galpao_1",
+                        2 => "quantity_loja",
+                        3 => "quantity_galpao_2",
+                    ][$estoque_ID];
+                    $row[] = $product[$quantityKey];
+                }
+
+                $row[] = $product["importer"];
+                $row[] = $product["daysInStock"];
+                return $row;
             }, $productsToExport),
             "estoqueTotal"
         );
