@@ -15,11 +15,10 @@ class _Controller extends _Viewer
             session_start();
         }
 
-        $user = AuthManager::getUser();
+        $user = AuthManager::checkLogin();
         $this->controller_name = $controller_name;
         $this->user = $user;
-        AuthManager::checkLogin();
-        $this->userPermissionManager = new UserPermissionManager($user['id']);
+        $this->userPermissionManager = new UserPermissionManager($user);
     }
 
     protected function verifyWritePermission($controller_name = null)

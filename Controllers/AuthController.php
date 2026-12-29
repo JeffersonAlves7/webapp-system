@@ -21,10 +21,10 @@ class AuthController
         }
 
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
-            $email = $_POST["email"];
-            $password = $_POST["password"];
+            $identifier = $_POST["email"] ?? '';
+            $password = $_POST["password"] ?? '';
 
-            $user = $this->authManager->login($email, $password);
+            $user = $this->authManager->login($identifier, $password);
 
             if ($user) {
                 AuthManager::setUser($user["ID"], $user["email"], $user["username"]);
@@ -43,20 +43,22 @@ class AuthController
 
     public function register()
     {
-        if (isset($_SESSION["username"]) && isset($_SESSION["email"])) {
+        if (AuthManager::isLoggedIn()) {
             header("location: /");
             exit(0);
         }
 
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
-            $username = $_POST["username"];
-            $email = $_POST["email"];
-            $password = $_POST["password"];
+            $username = $_POST["username"] ?? '';
+            $email = $_POST["email"] ?? null;
+            $password = $_POST["password"] ?? '';
 
-            $this->authManager->register($username, $email, $password);
+            if ($this->authManager->register($username, $email, $password)) {
+                header("location: /auth/login");
+                exit(0);
+            }
 
-            header("location: /auth/login");
-            exit(0);
+            $mensagem_erro = "Verifique os dados. O nome de usuário e o e-mail devem ser distintos e estar disponíveis.";
         }
 
         require_once "Views/Register.php";

@@ -12,9 +12,8 @@ ob_start();
             <div class="invalid-feedback">O nome de usuário não pode conter espaços em branco.</div>
         </div>
         <div class="mb-3">
-            <label for="user-email" class="form-label">Email</label>
-            <input type="email" name="email" id="user-email" class="form-control" placeholder="example@email.com"
-                required>
+            <label for="user-email" class="form-label">E-mail (opcional)</label>
+            <input type="email" name="email" id="user-email" class="form-control" placeholder="example@email.com">
         </div>
         <div class="mb-3">
             <label for="user-password" class="form-label">Password</label>
@@ -29,6 +28,7 @@ ob_start();
 </div>
 
 <?php
+include "Components/StatusMessage.php";
 $content = ob_get_clean();
 include "Components/Template.php";
 ?>

@@ -13,10 +13,10 @@ class AuthManager
         $this->user = new User();
     }
 
-    public function login($email, $password)
+    public function login($identifier, $password)
     {
         $user = $this->user;
-        return $user->login($email, $password);
+        return $user->login($identifier, $password);
     }
 
     public function register($name, $email, $password)
@@ -31,24 +31,30 @@ class AuthManager
         self::clearUser();
     }
 
-    public static function isLoggedIn()
+    public static function isLoggedIn($model = null)
     {
-        return isset($_COOKIE['user_id']) && !empty($_COOKIE['user_id'])
-            && isset($_COOKIE['user_email']) && !empty($_COOKIE['user_email'])
-            && isset($_COOKIE['user_name']) && !empty($_COOKIE['user_name']);
+        return self::getUser($model) !== null;
     }
 
-    public static function getUser()
+    public static function getUser($model = null)
     {
-        if (AuthManager::isLoggedIn()) {
-            return [
-                'id' => $_COOKIE['user_id'],
-                'email' => $_COOKIE['user_email'],
-                'name' => $_COOKIE['user_name']
-            ];
+        $id = filter_var($_COOKIE['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id || !isset($_COOKIE['user_name']) || $_COOKIE['user_name'] === '') {
+            return null;
         }
 
-        return null;
+        $user = ($model ?? new User())->getUserById($id);
+        if (!$user || !$user['active'] || $user['username'] !== $_COOKIE['user_name']) {
+            self::clearUser();
+            return null;
+        }
+
+        return [
+            'id' => $user['ID'],
+            'email' => $user['email'],
+            'name' => $user['username'],
+            'group_ID' => $user['group_ID']
+        ];
     }
 
     private static function getCookieExpireTime()
@@ -59,12 +65,13 @@ class AuthManager
     public static function setUser($id, $email, $name)
     {
         setcookie('user_id', $id, AuthManager::getCookieExpireTime(), '/');
-        setcookie('user_email', $email, AuthManager::getCookieExpireTime(), '/');
+        setcookie('user_email', $email ?? '', AuthManager::getCookieExpireTime(), '/');
         setcookie('user_name', $name, AuthManager::getCookieExpireTime(), '/');
     }
 
     public static function clearUser()
     {
+        unset($_COOKIE['user_id'], $_COOKIE['user_email'], $_COOKIE['user_name']);
         setcookie('user_id', '', time() - 3600, '/');
         setcookie('user_email', '', time() - 3600, '/');
         setcookie('user_name', '', time() - 3600, '/');
@@ -72,9 +79,11 @@ class AuthManager
 
     public static function checkLogin()
     {
-        if (!self::isLoggedIn()) {
+        $user = self::getUser();
+        if (!$user) {
             header('Location: /auth/login');
             exit();
         }
+        return $user;
     }
 }

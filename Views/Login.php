@@ -7,8 +7,8 @@ ob_start();
 
     <form method="post">
         <div class="mb-3">
-            <label for="user-email" class="form-label">Email</label>
-            <input type="email" name="email" id="user-email" class="form-control" placeholder="example@email.com"
+            <label for="user-email" class="form-label">Nome de usuário ou e-mail</label>
+            <input type="text" name="email" autocomplete="username" id="user-email" class="form-control" placeholder="Nome de usuário ou e-mail"
                 required>
         </div>
         <div class="mb-3">

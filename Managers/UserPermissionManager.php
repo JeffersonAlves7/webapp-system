@@ -43,10 +43,9 @@ class UserPermissionManager
     private $permissions;
     private $user;
 
-    public function __construct($userId)
+    public function __construct($user)
     {
         $userModel = new User();
-        $user = $userModel->getUserById($userId);
         $this->user = $user;
 
         $permissions = $userModel->getGroupsPermissions($this->user["group_ID"]);

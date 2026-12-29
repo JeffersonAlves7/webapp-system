@@ -3,12 +3,18 @@ require_once "Models/Model.php";
 
 class User extends Model
 {
-    public function login($email, $password)
+    public function login($identifier, $password)
     {
-        $sql = "SELECT * FROM `users` WHERE `email` = ?";
+        if (!is_string($identifier) || trim($identifier) === '' || !is_string($password)) {
+            return null;
+        }
+
+        // Em colisões antigas, preserve o login por e-mail e valide apenas essa conta.
+        $sql = "SELECT * FROM `users` WHERE `email` = ? OR `username` = ?
+                ORDER BY (`email` = ?) DESC LIMIT 1";
 
         $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("s", $email);
+        $stmt->bind_param("sss", $identifier, $identifier, $identifier);
         $stmt->execute();
 
         $result = $stmt->get_result();
@@ -30,15 +36,49 @@ class User extends Model
 
     public function register($name, $email, $password)
     {
-        $sql = "INSERT INTO `users` (`username`, `email`, `password`) VALUES (?, ?, ?)";
+        if (!is_string($name) || !is_string($password) || ($email !== null && !is_string($email))) {
+            return false;
+        }
 
-        $password = password_hash($password, PASSWORD_DEFAULT);
+        $name = trim($name);
+        $email = trim($email ?? '');
+        $email = $email === '' ? null : $email;
+        if ($name === '' || preg_match('/\s/u', $name) || $password === '' ||
+            mb_strlen($name) > 30 || ($email !== null && mb_strlen($email) > 255)) {
+            return false;
+        }
 
-        $stmt = $this->db->prepare($sql);
-        $stmt->bind_param("sss", $name, $email, $password);
-        $stmt->execute();
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        // Os índices únicos individuais não impedem colisões cruzadas em cadastros simultâneos.
+        $lock = "CONCAT('attus.users.', MD5(DATABASE()))";
+        $result = $this->db->query("SELECT GET_LOCK($lock, 5) AS acquired");
+        if (!$result || !$result->fetch_assoc()['acquired']) {
+            return false;
+        }
 
-        return $stmt->affected_rows > 0;
+        try {
+            $sql = "SELECT EXISTS(SELECT 1 FROM `users`
+                        WHERE `username` IN (?, ?) OR `email` IN (?, ?))
+                    OR COALESCE(CONVERT(? USING utf8mb4) COLLATE utf8mb4_general_ci = ?, 0)
+                    AS conflict";
+            $stmt = $this->db->prepare($sql);
+            $stmt->bind_param("ssssss", $name, $email, $name, $email, $name, $email);
+            $stmt->execute();
+            if ($stmt->get_result()->fetch_assoc()['conflict']) {
+                return false;
+            }
+
+            $stmt = $this->db->prepare("INSERT INTO `users` (`username`, `email`, `password`) VALUES (?, ?, ?)");
+            $stmt->bind_param("sss", $name, $email, $hash);
+            return $stmt->execute() && $stmt->affected_rows > 0;
+        } catch (mysqli_sql_exception $error) {
+            if ($error->getCode() === 1062) {
+                return false;
+            }
+            throw $error;
+        } finally {
+            $this->db->query("SELECT RELEASE_LOCK($lock)");
+        }
     }
 
     public function getUserById($id)
