@@ -36,10 +36,10 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
-            $produto_id = $_POST["produto_id"];
-            $quantidade = $_POST["quantidade"];
+            $produto_id = $this->requireId($_POST["produto_id"] ?? null);
+            $quantidade = $this->requireId($_POST["quantidade"] ?? null);
             $lote_container = $_POST["lote_container"];
-            $to_stock  =  isset($_POST["to_stock"]) ? $_POST["to_stock"] : 1;
+            $to_stock  =  $this->requireStock($_POST["to_stock"] ?? null);
             $observacao = $_POST["observacao"];
 
             try {
@@ -76,9 +76,9 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
-            $produto_ID = $_POST["produto_id"];
-            $quantidade = $_POST["quantidade"];
-            $stock_ID = $_POST["estoque_origem"];
+            $produto_ID = $this->requireId($_POST["produto_id"] ?? null);
+            $quantidade = $this->requireId($_POST["quantidade"] ?? null);
+            $stock_ID = $this->requireStock($_POST["estoque_origem"] ?? null);
             $cliente = $_POST["cliente"];
             $observacao = $_POST["observacao"];
 
@@ -100,7 +100,7 @@ class LancamentoController extends _Controller
             }
         }
 
-        $stocks = $this->estoqueModel->getAll();
+        $stocks = $this->estoqueModel->getAll($this->userPermissionManager->stockIds());
         require_once "Views/Lancamento/Saida.php";
     }
 
@@ -117,10 +117,10 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
-            $produto_ID = $_POST["produto_id"];
-            $quantidade = $_POST["quantidade"];
-            $estoque_origem = $_POST["estoque_origem"];
-            $estoque_destino = $_POST["estoque_destino"];
+            $produto_ID = $this->requireId($_POST["produto_id"] ?? null);
+            $quantidade = $this->requireId($_POST["quantidade"] ?? null);
+            $estoque_origem = $this->requireStock($_POST["estoque_origem"] ?? null);
+            $estoque_destino = $this->requireStock($_POST["estoque_destino"] ?? null);
             $localizacao = $_POST["localizacao"];
             $observacao = $_POST["observacao"];
 
@@ -143,7 +143,7 @@ class LancamentoController extends _Controller
             }
         }
 
-        $stocks = $this->estoqueModel->getAll();
+        $stocks = $this->estoqueModel->getAll($this->userPermissionManager->stockIds());
         require_once "Views/Lancamento/Transferencia.php";
     }
 
@@ -160,9 +160,9 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
-            $produto_ID = $_POST["produto_id"];
-            $quantidade = $_POST["quantidade"];
-            $estoque_destino = $_POST["estoque_destino"];
+            $produto_ID = $this->requireId($_POST["produto_id"] ?? null);
+            $quantidade = $this->requireId($_POST["quantidade"] ?? null);
+            $estoque_destino = $this->requireStock($_POST["estoque_destino"] ?? null);
             $cliente = $_POST["cliente"];
             $observacao = $_POST["observacao"];
 
@@ -184,7 +184,7 @@ class LancamentoController extends _Controller
             }
         }
 
-        $stocks = $this->estoqueModel->getAll();
+        $stocks = $this->estoqueModel->getAll($this->userPermissionManager->stockIds());
         require_once "Views/Lancamento/Devolucao.php";
     }
 
@@ -201,9 +201,9 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
-            $product_ID = $_POST["produto_id"];
-            $quantity = $_POST["quantidade"];
-            $stock_ID = $_POST["estoque_origem"];
+            $product_ID = $this->requireId($_POST["produto_id"] ?? null);
+            $quantity = $this->requireId($_POST["quantidade"] ?? null);
+            $stock_ID = $this->requireStock($_POST["estoque_origem"] ?? null);
             $client_name = $_POST["cliente"];
             $observation = $_POST["observacao"];
             $dataRetirada = new DateTime($_POST['dataRetirada']);
@@ -228,15 +228,31 @@ class LancamentoController extends _Controller
             }
         }
 
-        $stocks = $this->estoqueModel->getAll();
+        $stocks = $this->estoqueModel->getAll($this->userPermissionManager->stockIds());
         require_once "Views/Lancamento/Reserva.php";
+    }
+
+    private function transferIds($ids)
+    {
+        if (!is_array($ids) || !$ids) {
+            $this->deny();
+        }
+        $ids = array_map([$this, 'requireId'], $ids);
+        $filter = $this->userPermissionManager->movementFilter("transferences");
+        $rows = $this->lancamentoModel->getTransferenciasPendentes(
+            "transferences.ID IN (" . implode(',', $ids) . ") AND $filter"
+        );
+        if (count($rows) !== count($ids)) {
+            $this->deny();
+        }
+        return $ids;
     }
 
     public function exportarTransferencias()
     {
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $transferenciasIds = json_decode($_POST["transference-ids"]);
-            $idsString = implode(",", $transferenciasIds);
+            $idsString = implode(",", $this->transferIds($transferenciasIds));
 
             $transferencias = $this->lancamentoModel->getTransferenciasPendentes(
                 "`transferences`.`ID` IN ($idsString)"
@@ -259,7 +275,7 @@ class LancamentoController extends _Controller
         $sucesso = isset($_SESSION['sucesso']) ? $_SESSION['sucesso'] : false;
         unset($_SESSION['sucesso']); // Remove a variável de sucesso da sessão
 
-        $transferencias = $this->lancamentoModel->getTransferenciasPendentes();
+        $transferencias = $this->lancamentoModel->getTransferenciasPendentes($this->userPermissionManager->movementFilter("transferences"));
         $this->view('Lancamento/ConferirTransferencias', [
             'transferencias' => $transferencias,
             'mensagem_erro' => $mensagem_erro,
@@ -271,7 +287,7 @@ class LancamentoController extends _Controller
     {
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $transferenciasIds = json_decode($_POST["transference-ids"]);
-            $idsString = implode(",", $transferenciasIds);
+            $idsString = implode(",", $this->transferIds($transferenciasIds));
 
             $transferencias = $this->lancamentoModel->getTransferenciasPendentes(
                 "`transferences`.`ID` IN ($idsString)"
@@ -302,7 +318,7 @@ class LancamentoController extends _Controller
     private function getStockOptions()
     {
         return array_column(
-            $this->estoqueModel->getAll()->fetch_all(MYSQLI_ASSOC),
+            $this->estoqueModel->getAll($this->userPermissionManager->stockIds())->fetch_all(MYSQLI_ASSOC),
             'name'
         );
     }
@@ -344,6 +360,14 @@ class LancamentoController extends _Controller
 
             try {
                 $transferencias = json_decode($_POST["transferences"]);
+                if (!is_array($transferencias)) {
+                    $this->deny();
+                }
+                $this->transferIds(array_column($transferencias, 'id'));
+                foreach ($transferencias as $transferencia) {
+                    $transferencia->id = $this->requireId($transferencia->id);
+                    $transferencia->quantity = $this->requireId($transferencia->quantity ?? null);
+                }
                 $this->lancamentoModel->confirmarTransferencias($transferencias);
                 $_SESSION['sucesso'] = true;
             } catch (Exception $e) {
@@ -360,7 +384,8 @@ class LancamentoController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             try {
                 $transferencias = json_decode($_POST["transference-ids"]);
-                $this->lancamentoModel->cancelarTransferencias($transferencias);
+                $this->verifyDeletePermission();
+                $this->lancamentoModel->cancelarTransferencias($this->transferIds($transferencias));
                 $_SESSION['sucesso'] = true;
                 header("Location: /lancamento/conferirTransferencias");
                 exit();

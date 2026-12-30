@@ -15,7 +15,7 @@ class RelatoriosController extends _Controller
     {
         parent::__construct("Relatorios");
         $this->verifyReadPermission();
-        $this->relatorios = new Relatorios();
+        $this->relatorios = new Relatorios($this->userPermissionManager);
     }
 
     public function index()
@@ -31,11 +31,11 @@ class RelatoriosController extends _Controller
 
         if (isset($_GET["dataInicio"]) || isset($_GET["dataFim"])) {
             if (isset($_GET["dataInicio"]) && !empty($_GET["dataInicio"])) {
-                $dataInicio = $_GET["dataInicio"];
+                $dataInicio = $this->filterText($_GET["dataInicio"]);
                 $where .= " AND DATE(t.created_at) >= '$dataInicio'";
             }
             if (isset($_GET["dataFim"]) && !empty($_GET["dataFim"])) {
-                $dataFim = $_GET["dataFim"];
+                $dataFim = $this->filterText($_GET["dataFim"]);
                 $where .= " AND DATE(t.created_at) <= '$dataFim'";
             }
         } else {
@@ -44,11 +44,11 @@ class RelatoriosController extends _Controller
         }
 
         if (isset($_GET["cliente"]) && !empty($_GET["cliente"])) {
-            $cliente = $_GET["cliente"];
+            $cliente = $this->filterText($_GET["cliente"]);
             $where .= " AND t.client_name LIKE '%$cliente%'";
         }
 
-        $dados = $this->relatorios->saidasDiarias($where);
+        $dados = $this->relatorios->saidasDiarias($where . " AND " . $this->userPermissionManager->movementFilter("t"));
 
         $this->view("Relatorios/saidasDiarias", ["dados" => $dados]);
     }
@@ -58,9 +58,9 @@ class RelatoriosController extends _Controller
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             header("Content-Type: application/json");
 
-            $dataInicio = $_POST["dataInicio"];
-            $dataFim = $_POST["dataFim"];
-            $cliente = $_POST["cliente"];
+            $dataInicio = $this->filterText($_POST["dataInicio"]);
+            $dataFim = $this->filterText($_POST["dataFim"]);
+            $cliente = $this->filterText($_POST["cliente"]);
 
             $where = "1";
 
@@ -68,11 +68,11 @@ class RelatoriosController extends _Controller
                 $where .= " AND DATE(t.created_at) BETWEEN '$dataInicio' AND '$dataFim'";
             } else if (isset($_GET["dataInicio"]) || isset($_GET["dataFim"])) {
                 if (isset($_GET["dataInicio"]) && !empty($_GET["dataInicio"])) {
-                    $dataInicio = $_GET["dataInicio"];
+                    $dataInicio = $this->filterText($_GET["dataInicio"]);
                     $where .= " AND DATE(t.created_at) >= '$dataInicio'";
                 }
                 if (isset($_GET["dataFim"]) && !empty($_GET["dataFim"])) {
-                    $dataFim = $_GET["dataFim"];
+                    $dataFim = $this->filterText($_GET["dataFim"]);
                     $where .= " AND DATE(t.created_at) <= '$dataFim'";
                 }
             } else {
@@ -81,11 +81,11 @@ class RelatoriosController extends _Controller
             }
 
             if (isset($_GET["cliente"]) && !empty($_GET["cliente"])) {
-                $cliente = $_GET["cliente"];
+                $cliente = $this->filterText($_GET["cliente"]);
                 $where .= " AND t.client_name LIKE '%$cliente%'";
             }
 
-            $dados = $this->relatorios->saidasDiarias($where);
+            $dados = $this->relatorios->saidasDiarias($where . " AND " . $this->userPermissionManager->movementFilter("t"));
             $dados = $dados->fetch_all(MYSQLI_ASSOC);
 
             if (empty($dados)) {
@@ -93,7 +93,7 @@ class RelatoriosController extends _Controller
                 exit;
             }
 
-            $origemOptions = array_column((new Estoque())->getAll()->fetch_all(MYSQLI_ASSOC), 'name');
+            $origemOptions = array_column((new Estoque())->getAll($this->userPermissionManager->stockIds())->fetch_all(MYSQLI_ASSOC), 'name');
             foreach ($dados as $saida) {
                 $origemOptions[] = $saida['ORIGEM'];
             }
@@ -337,6 +337,7 @@ class RelatoriosController extends _Controller
 
     public function semSaida()
     {
+        $this->requireGlobalAccess();
         $this->verifyReadPermission();
 
         $sucesso = isset($_SESSION["sucesso"]) && $_SESSION["sucesso"];
@@ -398,6 +399,7 @@ class RelatoriosController extends _Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => "GET",
             CURLOPT_HTTPHEADER => [
+                ...$this->nestHeaders($fullNestJsUrl),
                 "User-Agent: PHP RelatoriosController SemSaida"
             ],
         ]);
@@ -457,6 +459,7 @@ class RelatoriosController extends _Controller
 
     public function exportarSemSaida()
     {
+        $this->requireGlobalAccess();
         $this->verifyReadPermission();
 
         if ($_SERVER["REQUEST_METHOD"] == "GET") { // Mudança para GET, pois os filtros virão da URL
@@ -517,6 +520,7 @@ class RelatoriosController extends _Controller
                     CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
                     CURLOPT_CUSTOMREQUEST => "GET",
                     CURLOPT_HTTPHEADER => [
+                        ...$this->nestHeaders($fullNestJsUrl),
                         "User-Agent: PHP RelatoriosController ExportarSemSaida"
                     ],
                 ]);

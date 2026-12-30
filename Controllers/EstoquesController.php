@@ -30,7 +30,7 @@ class EstoquesController extends _Controller
 
         $estoque_ID = null;
         if (isset($_GET["estoque"]) && $_GET["estoque"] != "") {
-            $estoque_ID = $_GET["estoque"];
+            $estoque_ID = $this->requireStock($_GET["estoque"]);
         }
 
         $alert = 0.2;
@@ -90,6 +90,7 @@ class EstoquesController extends _Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => "GET",
             CURLOPT_HTTPHEADER => [
+                ...$this->nestHeaders($fullNestJsUrl),
                     "User-Agent: PHP EstoquesController Index"
                 ],
         ]);
@@ -144,6 +145,8 @@ class EstoquesController extends _Controller
                     if (isset($productData["quantity_in_stock"]) && is_array($productData["quantity_in_stock"])) {
                         foreach ($productData["quantity_in_stock"] as $stockEntry) {
                             if (isset($stockEntry["stock_ID"]) && isset($stockEntry["quantity"])) {
+                                $id = $stockEntry["stock_ID"];
+                                $mappedProduct["balances"][$id] = ($mappedProduct["balances"][$id] ?? 0) + $stockEntry["quantity"];
                                 if ($stockEntry["stock_ID"] == 1) { // Galpão
                                     $mappedProduct["quantity_galpao_1"] += $stockEntry["quantity"];
                                 }
@@ -178,6 +181,9 @@ class EstoquesController extends _Controller
                         $mappedProduct["container_de_origem"] = $productData["entry"]["containers"] ?? '';
                     }
 
+                    if ($this->userPermissionManager->restricted() || $estoque_ID !== null) {
+                        $mappedProduct["saldo_atual"] = array_sum($mappedProduct["balances"] ?? []);
+                    }
                     // A data de entrada no NestJS é o created_at do produto, que é mais como "data de cadastro"
                     // ou a data da última transação. A view esperava "data_de_entrada" de um `entry`.
                     // Vamos usar o `created_at` do produto e formatar.
@@ -197,7 +203,7 @@ class EstoquesController extends _Controller
             }
         }
 
-        $stocks = $this->estoquesModel->getAll();
+        $stocks = $this->estoquesModel->getAll($this->userPermissionManager->stockIds());
 
         return $this->view(
             "Estoques",
@@ -220,7 +226,7 @@ class EstoquesController extends _Controller
     {
         header("Content-type: application/json");
 
-        $stocks = $this->estoquesModel->getAll();
+        $stocks = $this->estoquesModel->getAll($this->userPermissionManager->stockIds());
         $stocks_arr = array();
         if ($stocks->num_rows > 0) {
             while ($stock = $stocks->fetch_assoc()) {
@@ -235,8 +241,8 @@ class EstoquesController extends _Controller
     public function exportar()
     {
         $estoque_ID = null;
-        if (isset($_GET["estoque"]) && in_array((string) $_GET["estoque"], ["1", "2", "3"], true)) {
-            $estoque_ID = (int) $_GET["estoque"];
+        if (isset($_GET["estoque"]) && $_GET["estoque"] !== "") {
+            $estoque_ID = $this->requireStock($_GET["estoque"]);
         }
 
         $nestJsEndpointPath = "/products";
@@ -278,6 +284,7 @@ class EstoquesController extends _Controller
                 CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
                 CURLOPT_CUSTOMREQUEST => "GET",
                 CURLOPT_HTTPHEADER => [
+                    ...$this->nestHeaders($fullNestJsUrl),
                         "User-Agent: PHP EstoquesController Export"
                     ],
             ]);
@@ -319,6 +326,8 @@ class EstoquesController extends _Controller
                         if (isset($productData["quantity_in_stock"]) && is_array($productData["quantity_in_stock"])) {
                             foreach ($productData["quantity_in_stock"] as $stockEntry) {
                                 if (isset($stockEntry["stock_ID"]) && isset($stockEntry["quantity"])) {
+                                    $id = $stockEntry["stock_ID"];
+                                    $mappedProduct["balances"][$id] = ($mappedProduct["balances"][$id] ?? 0) + $stockEntry["quantity"];
                                     if ($stockEntry["stock_ID"] == 1) {
                                         $mappedProduct["quantity_galpao_1"] += $stockEntry["quantity"];
                                     } elseif ($stockEntry["stock_ID"] == 3) {
@@ -345,39 +354,43 @@ class EstoquesController extends _Controller
             return;
         }
 
-        $stockLabels = [1 => "Galpão 1", 2 => "Loja", 3 => "Galpão 2"];
+        $stockLabels = array_column($this->estoquesModel->getAll($this->userPermissionManager->stockIds())
+            ->fetch_all(MYSQLI_ASSOC), 'name', 'ID');
         $excelHeaders = ["Código", "Descrição"];
-        if ($estoque_ID === null) {
-            $excelHeaders[] = "Quantidade Galpão 1";
-            $excelHeaders[] = "Quantidade Galpão 2";
-            $excelHeaders[] = "Quantidade Loja";
-        } else {
-            $excelHeaders[] = "Quantidade " . $stockLabels[$estoque_ID];
+        if ($this->userPermissionManager->restricted() || $estoque_ID !== null) {
+            $columns = $estoque_ID === null ? $stockLabels : [$estoque_ID => $stockLabels[$estoque_ID] ?? ''];
+            foreach ($columns as $name) {
+                $excelHeaders[] = "Quantidade " . $name;
+            }
+            $excelHeaders[] = "Importadora";
+            $excelHeaders[] = "Dias Em Estoque";
+            $rows = array_map(function ($product) use ($columns) {
+                $row = [$product['code'], $product['description']];
+                foreach ($columns as $id => $name) {
+                    $row[] = $product['balances'][$id] ?? 0;
+                }
+                return [...$row, $product['importer'], $product['daysInStock']];
+            }, $productsToExport);
+            PhpExporter::exportToExcel($excelHeaders, $rows, "estoqueTotal");
+            return;
         }
+        $excelHeaders[] = "Quantidade Galpão 1";
+        $excelHeaders[] = "Quantidade Galpão 2";
+        $excelHeaders[] = "Quantidade Loja";
         $excelHeaders[] = "Importadora";
         $excelHeaders[] = "Dias Em Estoque";
 
         PhpExporter::exportToExcel(
             $excelHeaders,
-            array_map(function ($product) use ($estoque_ID) {
+            array_map(function ($product) {
                 $row = [
                     $product["code"],
                     $product["description"],
                 ];
 
-                if ($estoque_ID === null) {
-                    $row[] = $product["quantity_galpao_1"];
-                    $row[] = $product["quantity_galpao_2"];
-                    $row[] = $product["quantity_loja"];
-                } else {
-                    $quantityKey = [
-                        1 => "quantity_galpao_1",
-                        2 => "quantity_loja",
-                        3 => "quantity_galpao_2",
-                    ][$estoque_ID];
-                    $row[] = $product[$quantityKey];
-                }
-
+                $row[] = $product["quantity_galpao_1"];
+                $row[] = $product["quantity_galpao_2"];
+                $row[] = $product["quantity_loja"];
                 $row[] = $product["importer"];
                 $row[] = $product["daysInStock"];
                 return $row;

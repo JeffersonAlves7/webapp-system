@@ -191,7 +191,7 @@ class User extends Model
     {
         $offset = ($page - 1) * $limit;
 
-        $sql = "SELECT * FROM `users` LIMIT ?, ?";
+        $sql = "SELECT ID, username, email, active, group_ID FROM `users` LIMIT ?, ?";
         $stmt = $this->db->prepare($sql);
 
         $stmt->bind_param("ii", $offset, $limit);
@@ -302,8 +302,10 @@ class User extends Model
 
     public function deleteGroup($group_ID)
     {
-        // Se o grupo for o grupo de administradores, nao deletar
-        if ($group_ID == 1) {
+        $stmt = $this->db->prepare("SELECT role_code FROM permission_groups WHERE ID = ?");
+        $stmt->bind_param("i", $group_ID);
+        $stmt->execute();
+        if ($stmt->get_result()->fetch_assoc()['role_code'] ?? null) {
             return false;
         }
 

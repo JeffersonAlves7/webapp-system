@@ -5,9 +5,12 @@ class Estoque extends Model
 {
     private $MAX_LIMIT = 50;
 
-    public function getAll()
+    public function getAll(?array $ids = null)
     {
         $sql = "SELECT * FROM `stocks`";
+        if ($ids !== null) {
+            $sql .= $ids ? " WHERE ID IN (" . implode(',', array_map('intval', $ids)) . ")" : " WHERE 0";
+        }
         return $this->db->query($sql);
     }
 

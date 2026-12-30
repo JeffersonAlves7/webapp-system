@@ -64,20 +64,20 @@ class HistoricoController extends _Controller
 
     public function reservas()
     {
-        $where = "1";
+        $where = $this->userPermissionManager->stockFilter("reserves.stock_ID");
 
         if (isset($_GET["code"]) && !empty($_GET["code"])) {
-            $code = $_GET["code"];
+            $code = $this->filterText($_GET["code"]);
             $where .= " AND `products`.`code` = '$code'";
         }
 
         if (isset($_GET["data-inicio"]) && !empty($_GET["data-inicio"])) {
-            $dataInicio = $_GET["data-inicio"];
+            $dataInicio = $this->filterText($_GET["data-inicio"]);
             $where .= " AND `reserves`.`created_at` >= '$dataInicio'";
         }
 
         if (isset($_GET["data-fim"]) && !empty($_GET["data-fim"])) {
-            $dataFim = $_GET["data-fim"];
+            $dataFim = $this->filterText($_GET["data-fim"]);
             $where .= " AND `reserves`.`created_at` <= '$dataFim'";
         }
 
@@ -110,20 +110,20 @@ class HistoricoController extends _Controller
 
     private function renderTransactions($transaction_type_ID, $exportFileName = "historicoTransferencias")
     {
-        $where = "1";
+        $where = $this->userPermissionManager->movementFilter("transactions_history");
 
         if (isset($_GET["code"]) && !empty($_GET["code"])) {
-            $code = $_GET["code"];
+            $code = $this->filterText($_GET["code"]);
             $where .= " AND `products`.`code` = '$code'";
         }
 
         if (isset($_GET["data-inicio"]) && !empty($_GET["data-inicio"])) {
-            $dataInicio = $_GET["data-inicio"];
+            $dataInicio = $this->filterText($_GET["data-inicio"]);
             $where .= " AND `transactions_history`.`created_at` >= '$dataInicio 00:00:00'";
         }
 
         if (isset($_GET["data-fim"]) && !empty($_GET["data-fim"])) {
-            $dataFim = $_GET["data-fim"];
+            $dataFim = $this->filterText($_GET["data-fim"]);
             $where .= " AND `transactions_history`.`created_at` <= '$dataFim 23:59:59'";
         }
 
@@ -132,7 +132,7 @@ class HistoricoController extends _Controller
             $transactions = $devolucoes["transactions"];
 
             $estoqueModel = new Estoque();
-            $stockOptions = array_column($estoqueModel->getAll()->fetch_all(MYSQLI_ASSOC), 'name');
+            $stockOptions = array_column($estoqueModel->getAll($this->userPermissionManager->stockIds())->fetch_all(MYSQLI_ASSOC), 'name');
             foreach ($transactions as $t) {
                 $stockOptions[] = $t['from_stock_name'];
                 $stockOptions[] = $t['to_stock_name'];

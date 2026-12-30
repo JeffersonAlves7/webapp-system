@@ -13,6 +13,7 @@ class ImporterController extends _Controller
     public function __construct()
     {
         parent::__construct("Lancamento");
+        $this->verifyReadPermission();
 
         $this->importerModel = new Importer();
         $this->lancamentoModel = new Lancamento();
@@ -43,7 +44,7 @@ class ImporterController extends _Controller
                     // $ean = $row[0];
                     $code = $row[1];
                     $importer = $this->validateImporter($row[2]);
-                    $quantity = $row[3];
+                    $quantity = $this->requireId($row[3]);
                     $stock = $this->validateStock($row[4]);
                     $client = $row[5];
                     $observation = $row[6];
@@ -87,6 +88,7 @@ class ImporterController extends _Controller
 
     public function importarEntrada()
     {
+        $this->requireGlobalAccess();
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             try {
                 $this->verifyWritePermission();
@@ -109,7 +111,7 @@ class ImporterController extends _Controller
                 foreach ($rows as $row) {
                     // $ean = $row[0];
                     $code = $row[1];
-                    $quantity = $row[2];
+                    $quantity = $this->requireId($row[2]);
                     $lote_container = $row[3];
                     $importer = $this->validateImporter($row[4]);
                     $observation = $row[5];
@@ -168,7 +170,7 @@ class ImporterController extends _Controller
                     // $ean = $row[0];
                     $code = $row[1];
                     $importer = $this->validateImporter($row[2]);
-                    $quantity = $row[3];
+                    $quantity = $this->requireId($row[3]);
                     $client = $row[4];
                     $stock = $this->validateStock($row[5]);
                     $observation = $row[6];
@@ -228,7 +230,7 @@ class ImporterController extends _Controller
                     // $ean = $row[0];
                     $code = $row[1];
                     $importer = $this->validateImporter($row[2]);
-                    $quantity = $row[3];
+                    $quantity = $this->requireId($row[3]);
                     $stock_origin = $this->validateStock($row[4]);
                     $stock_destination = $this->validateStock($row[5]);
                     $location = $row[6];
@@ -294,7 +296,7 @@ class ImporterController extends _Controller
                     // $ean = $row[0];
                     $code = $row[1];
                     $importer = $this->validateImporter($row[2]);
-                    $quantity = $row[3];
+                    $quantity = $this->requireId($row[3]);
                     $stock = $this->validateStock($row[4]);
                     $client = $row[5];
                     $rescue_date = $this->validateDate($row[6]);
@@ -351,14 +353,16 @@ class ImporterController extends _Controller
 
         $stock_name = strtolower($stock);
         if (in_array($stock_name, $stocks_galpao_str)) {
-            return "Galpão";
+            $name = "Galpão";
         } else if (in_array($stock_name, $stocks_loja_str)) {
-            return "Loja";
+            $name = "Loja";
         } else {
             $_SESSION['mensagem_erro'] = "Estoque inválido!";
             header("Location: " . $_SERVER["REQUEST_URI"]);
             exit();
         }
+        $this->requireStock($this->importerModel->getStockByName($name)['ID'] ?? null);
+        return $name;
     }
 
     private function validateImporter($importer_name)

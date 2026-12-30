@@ -19,10 +19,10 @@ class Importer
         $code,
         $importer,
     ) {
-        $sql = "SELECT * FROM `products` p
-        WHERE p.`code` = '$code' AND p.`importer` = '$importer'";
-
-        $result = $this->db->query($sql);
+        $stmt = $this->db->prepare("SELECT * FROM products WHERE code = ? AND importer = ?");
+        $stmt->bind_param("ss", $code, $importer);
+        $stmt->execute();
+        $result = $stmt->get_result();
 
         if ($result->num_rows > 0) {
             return $result->fetch_assoc();

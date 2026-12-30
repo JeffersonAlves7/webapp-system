@@ -139,23 +139,31 @@ class Product extends Model
     /**
      * Função utilizada para autocompletar inputs onde o usuário escreve o código ou ean na aba Lancamento.
      */
-    public function findAllByCodeOrEan($code_or_ean, $limit = 10)
+    public function findAllByCodeOrEan($code_or_ean, $limit = 10, $scope = "1")
     {
-
-        $sql = "SELECT * FROM 
-            `products` 
-        WHERE 
-            `code` LIKE '$code_or_ean%' OR 
-            `ean` LIKE '$code_or_ean%' LIMIT $limit";
-
-        return $this->db->query($sql);
+        $sql = "SELECT p.* FROM products p WHERE (p.code LIKE ? OR p.ean LIKE ?)";
+        if ($scope !== "1") {
+            $sql .= " AND EXISTS (SELECT 1 FROM products_in_container pc WHERE pc.product_ID = p.ID AND $scope)";
+        }
+        $sql .= " LIMIT ?";
+        $stmt = $this->db->prepare($sql);
+        $prefix = $code_or_ean . '%';
+        $stmt->bind_param('ssi', $prefix, $prefix, $limit);
+        $stmt->execute();
+        return $stmt->get_result();
     }
 
-    public function quantityInStockById($id)
+    public function hasVisibleStock(int $id, $filter)
     {
-        // Buscar todos os estoques existentes
-        $result = $this->db->query("SELECT `ID` FROM stocks");
-        $stocks = $result->fetch_all(MYSQLI_ASSOC);
+        return $this->db->query("SELECT 1 FROM quantity_in_stock WHERE product_ID = $id AND $filter LIMIT 1")->num_rows > 0;
+    }
+
+    public function quantityInStockById($id, ?array $stockIds = null)
+    {
+        // A consulta restrita não cria saldos em outros estoques.
+        $stocks = $stockIds === null
+            ? $this->db->query("SELECT ID FROM stocks")->fetch_all(MYSQLI_ASSOC)
+            : [];
 
         foreach ($stocks as $row) {
             $stockID = (int) $row['ID'];
@@ -179,6 +187,9 @@ class Product extends Model
         FROM `quantity_in_stock` qs 
         INNER JOIN `stocks` s ON s.ID = qs.stock_ID
         WHERE qs.product_ID = $id";
+        if ($stockIds !== null) {
+            $sql .= $stockIds ? " AND qs.stock_ID IN (" . implode(',', array_map('intval', $stockIds)) . ")" : " AND 0";
+        }
 
         return $this->db->query($sql);
     }
@@ -186,8 +197,9 @@ class Product extends Model
 
     public function changeLocation($product_id, $stock_id, $location)
     {
-        $sql = "UPDATE `quantity_in_stock` SET location = '$location' WHERE product_ID = $product_id AND stock_ID = $stock_id";
-        return $this->db->query($sql);
+        $stmt = $this->db->prepare("UPDATE quantity_in_stock SET location = ? WHERE product_ID = ? AND stock_ID = ?");
+        $stmt->bind_param("sii", $location, $product_id, $stock_id);
+        return $stmt->execute();
     }
 
     public function archive($id)

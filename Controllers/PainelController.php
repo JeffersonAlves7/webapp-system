@@ -9,6 +9,9 @@ class PainelController extends _Controller
     public function __construct()
     {
         parent::__construct("Painel");
+        if (!$this->userPermissionManager->isAdmin()) {
+            $this->deny();
+        }
 
         $this->verifyReadPermission();
         $this->verifyWritePermission();
@@ -22,6 +25,50 @@ class PainelController extends _Controller
         $this->view("Painel/index");
     }
 
+    public function access()
+    {
+        header("Content-Type: application/json; charset=utf-8");
+        $access = new UserAccess();
+        try {
+            if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+                $data = $access->options();
+                if (isset($_GET['user_ID'])) {
+                    $data['access'] = $access->get($this->positiveId($_GET['user_ID']));
+                }
+                echo json_encode($data);
+                return;
+            }
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+                http_response_code(405);
+                return;
+            }
+            if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+                http_response_code(415);
+                return;
+            }
+            $data = json_decode(file_get_contents('php://input'), true, 16, JSON_THROW_ON_ERROR);
+            $id = $this->positiveId($data['user_ID'] ?? null);
+            $group = $this->positiveId($data['group_ID'] ?? null);
+            if ($id === (int) $this->user['id']) {
+                $this->deny();
+            }
+            $access->replace($id, $group, $data['sectors'] ?? null, $data['stocks'] ?? null);
+            echo json_encode(['success' => true]);
+        } catch (InvalidArgumentException | JsonException | TypeError | mysqli_sql_exception $error) {
+            http_response_code(400);
+            echo json_encode(['success' => false, 'message' => 'Usuário, grupo ou vínculos inválidos']);
+        }
+    }
+
+    private function positiveId($value)
+    {
+        $id = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if (!$id || is_bool($value)) {
+            throw new InvalidArgumentException();
+        }
+        return $id;
+    }
+
     public function usuarios()
     {
         $sucesso = isset($_SESSION["sucesso"]) && $_SESSION["sucesso"];
@@ -31,6 +78,9 @@ class PainelController extends _Controller
 
         if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["_method"])) {
             if ($_POST["_method"] == "delete" && isset($_POST["user_ID"])) {
+                if ((int) $_POST["user_ID"] === (int) $this->user['id']) {
+                    $this->deny();
+                }
                 try {
                     $this->userModel->deleteUser($_POST["user_ID"]);
                     $_SESSION["sucesso"] = true;
@@ -128,22 +178,38 @@ class PainelController extends _Controller
     {
         // Rota que sera chamada para atualizar um usuário atraves de um fetch no front-end
         if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["user_ID"])) {
+            $id = $this->requireId($_POST["user_ID"]);
             $types = "";
             $properties = array();
 
             if (isset($_POST["group_ID"]) && $_POST["group_ID"] != "") {
-                $types .= "i";
-                $properties["group_ID"] = $_POST["group_ID"];
+                $group = $this->requireId($_POST["group_ID"]);
+                $current = (new UserAccess())->get($id);
+                if ($group !== (int) $current['group_ID'] && ($current['scoped'] || $id === (int) $this->user['id'])) {
+                    $this->deny();
+                }
+                if ($group !== (int) $current['group_ID']) {
+                    $groups = array_column((new UserAccess())->options()['groups'], 'role_code', 'ID');
+                    if (!array_key_exists($group, $groups) || $groups[$group] !== null) {
+                        $this->deny();
+                    }
+                    $types .= "i";
+                    $properties["group_ID"] = $group;
+                }
             }
 
             if (isset($_POST["active"]) && $_POST["active"] != "") {
+                if (!in_array($_POST["active"], ["0", "1"], true) ||
+                    ($id === (int) $this->user['id'] && !$_POST["active"])) {
+                    $this->deny();
+                }
                 $types .= "i";
                 $properties["active"] = $_POST["active"];
             }
 
             if ($types != "") {
                 try {
-                    $this->userModel->updateUser($_POST["user_ID"], $types, $properties);
+                    $this->userModel->updateUser($id, $types, $properties);
                     echo json_encode([
                         "success" => true
                     ]);

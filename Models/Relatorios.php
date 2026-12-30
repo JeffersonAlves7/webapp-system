@@ -3,6 +3,14 @@ require_once "Models/Model.php";
 
 class Relatorios extends Model
 {
+    private $permission;
+
+    public function __construct(UserPermissionManager $permission)
+    {
+        parent::__construct();
+        $this->permission = $permission;
+    }
+
     public function saidasDiarias($where = "1", $dataSaida = null)
     {
         $sql = "SELECT 
@@ -37,6 +45,8 @@ class Relatorios extends Model
     public function estoqueMinimo($page = 1, $limit = 30, $porcentagem = 0.20)
     {
         $offset = ($page - 1) * $limit;
+        $stocks = $this->permission->stockFilter("qs.stock_ID");
+        $entries = $this->permission->movementFilter("t");
 
         $sql = "
         SELECT 
@@ -45,19 +55,19 @@ class Relatorios extends Model
             (
                 SELECT t.quantity
                 FROM transactions t
-                WHERE t.product_ID = p.ID AND t.type_ID = 1
+                WHERE t.product_ID = p.ID AND t.type_ID = 1 AND $entries
                 ORDER BY t.ID DESC
                 LIMIT 1
             ) AS 'ENTRADA',
             CEIL(? * (
                 SELECT t.quantity
                 FROM transactions t
-                WHERE t.product_ID = p.ID AND t.type_ID = 1
+                WHERE t.product_ID = p.ID AND t.type_ID = 1 AND $entries
                 ORDER BY t.ID DESC
                 LIMIT 1
             )) AS 'QUANTIDADE_DE_ALERTA'
         FROM products p
-        LEFT JOIN quantity_in_stock qs ON qs.product_ID = p.ID
+        LEFT JOIN quantity_in_stock qs ON qs.product_ID = p.ID AND $stocks
         WHERE p.is_active = 1
         GROUP BY p.ID
         HAVING SALDO < QUANTIDADE_DE_ALERTA AND ENTRADA IS NOT NULL
@@ -76,7 +86,7 @@ class Relatorios extends Model
         FROM (
             SELECT p.ID
             FROM products p
-            LEFT JOIN quantity_in_stock qs ON qs.product_ID = p.ID
+            LEFT JOIN quantity_in_stock qs ON qs.product_ID = p.ID AND $stocks
             WHERE p.is_active = 1
             GROUP BY p.ID
             HAVING 
@@ -84,14 +94,14 @@ class Relatorios extends Model
                 CEIL(? * (
                     SELECT t.quantity
                     FROM transactions t
-                    WHERE t.product_ID = p.ID AND t.type_ID = 1
+                    WHERE t.product_ID = p.ID AND t.type_ID = 1 AND $entries
                     ORDER BY t.ID DESC
                     LIMIT 1
                 )) 
                 AND (
                     SELECT t.quantity
                     FROM transactions t
-                    WHERE t.product_ID = p.ID AND t.type_ID = 1
+                    WHERE t.product_ID = p.ID AND t.type_ID = 1 AND $entries
                     ORDER BY t.ID DESC
                     LIMIT 1
                 ) IS NOT NULL
@@ -117,10 +127,12 @@ class Relatorios extends Model
     {
         $offset = ($page - 1) * $limit;
 
+        $stocks = $this->permission->stockFilter("stock_ID");
+        $sales = $this->permission->movementFilter("t");
         $sqlTotal = "SELECT SUM(quantity) AS total
-                FROM transactions
+                FROM transactions t
                 WHERE 
-                    type_ID = 2 
+                    $sales AND type_ID = 2
                     AND created_at >= CONCAT(?, '-01 00:00:00') 
                     AND created_at < CONCAT(DATE_ADD(CONCAT(?, '-01'), INTERVAL 1 MONTH), ' 00:00:00')";
 
@@ -149,11 +161,12 @@ class Relatorios extends Model
                     SUM(quantity) + SUM(quantity_in_reserve) AS total_stock
                 FROM 
                     quantity_in_stock
+                WHERE $stocks
                 GROUP BY 
                     product_ID
             ) qs ON qs.product_ID = p.ID
             WHERE 
-                t.type_ID = 2 
+                $sales AND t.type_ID = 2
                 AND t.created_at >= CONCAT(?, '-01 00:00:00') 
                 AND t.created_at < CONCAT(DATE_ADD(CONCAT(?, '-01'), INTERVAL 1 MONTH), ' 00:00:00')
             GROUP BY 
@@ -172,11 +185,12 @@ class Relatorios extends Model
                     SUM(quantity) + SUM(quantity_in_reserve) AS total_stock
                 FROM 
                     quantity_in_stock
+                WHERE $stocks
                 GROUP BY 
                     product_ID
             ) qs ON qs.product_ID = p.ID
             WHERE 
-                t.type_ID = 2 
+                $sales AND t.type_ID = 2
                 AND t.created_at >= CONCAT(?, '-01 00:00:00') 
                 AND t.created_at < CONCAT(DATE_ADD(CONCAT(?, '-01'), INTERVAL 1 MONTH), ' 00:00:00')
             GROUP BY 
@@ -216,6 +230,7 @@ class Relatorios extends Model
     public function comparativoDeVendas($meses)
     {
         $results = [];
+        $sales = $this->permission->movementFilter("t");
 
         foreach ($meses as $key => $mes) {
             $sql = "SELECT 
@@ -223,7 +238,7 @@ class Relatorios extends Model
                     DAY(t.created_at) AS `DAY`
                 FROM transactions t
                 WHERE 
-                    t.type_ID = 2
+                    $sales AND t.type_ID = 2
                     AND t.created_at >= CONCAT(?, '-01 00:00:00')
                     AND t.created_at < CONCAT(DATE_ADD(CONCAT(?, '-01'), INTERVAL 1 MONTH), ' 00:00:00')
                 GROUP BY `DAY`
@@ -254,12 +269,13 @@ class Relatorios extends Model
     public function entradas()
     {
         $results = [];
+        $entries = $this->permission->movementFilter("t");
 
         $sql = "SELECT 
                 SUM(t.quantity) as total, MONTH(t.created_at) as 'MONTH', YEAR(t.created_at) as 'YEAR'
             from transactions t
             WHERE 
-                t.type_ID = 1 
+                $entries AND t.type_ID = 1
                 AND t.created_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
             GROUP BY MONTH(t.created_at)
             ORDER BY MONTH(t.created_at) ASC;

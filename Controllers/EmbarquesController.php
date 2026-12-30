@@ -28,24 +28,24 @@ class EmbarquesController extends _Controller
             $page = (int) $_GET["page"];
         }
 
-        $where = "1";
+        $where = $this->userPermissionManager->stockFilter("pc.to_stock");
         if (isset($_GET["search"]) && !empty($_GET["search"])) {
-            $search = htmlspecialchars($_GET["search"]);
+            $search = $this->filterText($_GET["search"]);
             $where .= " AND lc.`name` LIKE '%$search%'";
         }
 
         if (isset($_GET["product_code"]) && !empty(trim($_GET["product_code"]))) {
-            $product_code = trim(htmlspecialchars($_GET["product_code"]));
+            $product_code = trim($this->filterText($_GET["product_code"]));
             $where .= " AND (p.`code` LIKE '%$product_code%' OR p.`ean` LIKE '%$product_code%')";
         }
 
         if (isset($_GET["importer"]) && !empty($_GET["importer"])) {
-            $importer = htmlspecialchars($_GET["importer"]);
+            $importer = $this->filterText($_GET["importer"]);
             $where .= " AND p.`importer` = '$importer'";
         }
 
         if (isset($_GET["status"]) && $_GET["status"] != "") {
-            $status = htmlspecialchars($_GET["status"]);
+            $status = (int) $_GET["status"];
             $where .= " AND pc.`in_stock` = $status";
         }
 
@@ -53,11 +53,11 @@ class EmbarquesController extends _Controller
             isset($_GET["start_date"]) && !empty($_GET["start_date"])
             && isset($_GET["end_date"]) && !empty($_GET["end_date"])
         ) {
-            $start_date = htmlspecialchars($_GET["start_date"]);
-            $end_date = htmlspecialchars($_GET["end_date"]);
+            $start_date = $this->filterText($_GET["start_date"]);
+            $end_date = $this->filterText($_GET["end_date"]);
             $where .= " AND pc.`departure_date` <= '$end_date 23:59:59' AND pc.`departure_date` >= '$start_date 00:00:00'";
         } else if (isset($_GET["start_date"]) && !empty($_GET["start_date"])) {
-            $start_date = htmlspecialchars($_GET["start_date"]);
+            $start_date = $this->filterText($_GET["start_date"]);
             $where .= " AND pc.`departure_date`  <= '$start_date 23:59:59'";
         }
 
@@ -80,6 +80,7 @@ class EmbarquesController extends _Controller
 
     public function importar()
     {
+        $this->requireGlobalAccess();
         if ($_SERVER["REQUEST_METHOD"] == "POST") {
             $this->verifyWritePermission();
 
@@ -195,6 +196,7 @@ class EmbarquesController extends _Controller
 
     public function conferir($container_ID)
     {
+        $this->requireGlobalAccess();
         $this->verifyWritePermission();
 
         $sucesso = isset($_SESSION['sucesso']) ? $_SESSION['sucesso'] : false;
@@ -208,7 +210,7 @@ class EmbarquesController extends _Controller
                 if (!isset($_POST["to_stock"]) || !is_numeric($_POST["to_stock"])) {
                     throw new Exception("O estoque precisa ser especificado");
                 }
-                $to_stock = $_POST["to_stock"];
+                $to_stock = $this->requireStock($_POST["to_stock"]);
 
                 $productsToConfirm = []; // Renomeado para evitar conflito com a variável de view
 
@@ -279,6 +281,7 @@ class EmbarquesController extends _Controller
 
     public function deletarProduto()
     {
+        $this->requireGlobalAccess();
         $this->verifyDeletePermission();
 
         $redirect = "/";
@@ -302,6 +305,7 @@ class EmbarquesController extends _Controller
 
     public function editarProduto()
     {
+        $this->requireGlobalAccess();
         $this->verifyEditPermission();
 
         $redirect = "/";
@@ -327,6 +331,7 @@ class EmbarquesController extends _Controller
 
     public function editar($container_ID)
     {
+        $this->requireGlobalAccess();
         $this->verifyEditPermission();
 
         $redirect = "/embarques";
@@ -351,6 +356,7 @@ class EmbarquesController extends _Controller
 
     public function deletar($id)
     {
+        $this->requireGlobalAccess();
         $this->verifyDeletePermission();
 
         $this->containerModel->delete($id);

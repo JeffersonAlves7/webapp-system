@@ -73,6 +73,6 @@ class AuthController
 
     public function info()
     {
-        print_r($_SESSION);
+        http_response_code(404);
     }
 }

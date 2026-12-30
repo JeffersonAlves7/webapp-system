@@ -23,19 +23,19 @@ class ReservasController extends _Controller
         }
 
         $page = 1;
-        $where = "`confirmed` = 0 ";
+        $where = "r.confirmed = 0 AND " . $this->userPermissionManager->stockFilter("r.stock_ID");
 
         if (isset($_GET["page"])) {
             $page = $_GET["page"];
         }
         if (isset($_GET["code"]) && $_GET["code"] != "") {
-            $where .= "AND p.`code` LIKE \"%" . htmlspecialchars($_GET["code"]) . "%\"";
+            $where .= "AND p.`code` LIKE \"%" . $this->filterText($_GET["code"]) . "%\"";
         }
         if (isset($_GET["client"]) && $_GET["client"] != "") {
-            $where .= "AND `client_name` LIKE \"%" . htmlspecialchars($_GET["client"]) . "%\"";
+            $where .= "AND `client_name` LIKE \"%" . $this->filterText($_GET["client"]) . "%\"";
         }
 
-        $stocks = $this->estoquesModel->getAll();
+        $stocks = $this->estoquesModel->getAll($this->userPermissionManager->stockIds());
         $dados = $this->lancamentoModel->getAllReserves($page, 50, $where);
 
         $this->view("Reservas", [
@@ -53,7 +53,8 @@ class ReservasController extends _Controller
 
         $this->verifyDeletePermission();
 
-        $ID = $_POST["ID"];
+        $ID = $this->requireId($_POST["ID"] ?? null);
+        $this->requireStock($this->lancamentoModel->reserveStock($ID));
 
         $this->lancamentoModel->deleteReserve($ID);
         header("Location: /reservas");
@@ -67,7 +68,8 @@ class ReservasController extends _Controller
 
         $this->verifyWritePermission();
 
-        $ID = $_POST["ID"];
+        $ID = $this->requireId($_POST["ID"] ?? null);
+        $this->requireStock($this->lancamentoModel->reserveStock($ID));
 
         $this->lancamentoModel->confirmReserve($ID);
         header("Location: /reservas");

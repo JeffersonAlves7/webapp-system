@@ -31,6 +31,7 @@ class ProdutosController extends _Controller
         unset($_SESSION['sucesso']);
 
         if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["_method"])) {
+            $this->requireGlobalAccess();
             try {
                 $redirect_to = isset($_SESSION['redirect_to']) ? $_SESSION['redirect_to'] : "/produtos";
 
@@ -54,7 +55,7 @@ class ProdutosController extends _Controller
                             }
 
                             $id = $_POST["ID"];
-                            $code = $_POST["code"];
+                            $code = $this->filterText($_POST["code"]);
                             $ean = $_POST["ean"];
                             $importer = $_POST["importer"];
                             $description = $_POST["description"];
@@ -90,7 +91,7 @@ class ProdutosController extends _Controller
                         throw new Exception("Importador não informado");
                     }
 
-                    $code = $_POST["code"];
+                    $code = $this->filterText($_POST["code"]);
                     $ean = $_POST["ean"];
                     $importer = $_POST["importer"];
                     $description = $_POST["description"];
@@ -125,24 +126,25 @@ class ProdutosController extends _Controller
 
         $where = "p.`is_active` = 1 ";
         if (isset($_GET["importer"]) && $_GET["importer"] != "") {
-            $where .= " AND importer = \"" . htmlspecialchars($_GET["importer"]) . "\"";
+            $where .= " AND importer = \"" . $this->filterText($_GET["importer"]) . "\"";
         }
         if (isset($_GET["code"]) && $_GET["code"] != "") {
-            $where .= " AND `code` LIKE \"%" . htmlspecialchars($_GET["code"]) . "%\"";
+            $where .= " AND `code` LIKE \"%" . $this->filterText($_GET["code"]) . "%\"";
         }
         if (isset($_GET["ean"]) && $_GET["ean"] != "") {
-            $where .= " AND ean LIKE \"%" . htmlspecialchars($_GET["ean"]) . "%\"";
+            $where .= " AND ean LIKE \"%" . $this->filterText($_GET["ean"]) . "%\"";
         }
         if (isset($_GET["description"]) && $_GET["description"] != "") {
-            $where .= " AND `description` LIKE \"%" . htmlspecialchars($_GET["description"]) . "%\"";
+            $where .= " AND `description` LIKE \"%" . $this->filterText($_GET["description"]) . "%\"";
         }
         if (isset($_GET["chinese_description"]) && $_GET["chinese_description"] != "") {
-            $where .= " AND chinese_description LIKE \"%" . htmlspecialchars($_GET["chinese_description"]) . "%\"";
+            $where .= " AND chinese_description LIKE \"%" . $this->filterText($_GET["chinese_description"]) . "%\"";
         }
         if (isset($_GET["container"]) && $_GET["container"] != "") {
-            $where .= " AND lc.name LIKE '" . $_GET["container"] . "%'";
+            $where .= " AND lc.name LIKE '" . $this->filterText($_GET["container"]) . "%'";
         }
 
+        $where .= " AND " . $this->userPermissionManager->stockFilter("pc.to_stock");
         $productResponse = $this->productModel->getAll($page, where: $where);
         $products = $productResponse["products"];
         $pageCount = $productResponse["pageCount"];
@@ -158,6 +160,11 @@ class ProdutosController extends _Controller
 
     public function byId($id)
     {
+        $id = $this->requireId($id);
+        if ($this->userPermissionManager->restricted() &&
+            !$this->productModel->hasVisibleStock($id, $this->userPermissionManager->stockFilter('stock_ID'))) {
+            $this->deny();
+        }
         $redirect_to = isset($_SESSION['redirect_to']) ? $_SESSION['redirect_to'] : "/produtos/byId/$id";
 
         if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST["_method"])) {
@@ -165,10 +172,11 @@ class ProdutosController extends _Controller
 
             switch ($method) {
                 case "delete":
+                    $this->requireGlobalAccess();
                     $this->verifyDeletePermission("Operações");
 
                     try {
-                        $this->transacaoModel->delete($_POST["ID"]);
+                        $this->transacaoModel->delete($this->requireId($_POST["ID"] ?? null));
                         $_SESSION['sucesso'] = true;
                     } catch (Exception $e) {
                         $_SESSION['mensagem_erro'] = $e->getMessage();
@@ -197,19 +205,20 @@ class ProdutosController extends _Controller
         }
 
         $mensagem_erro = "";
-        $stocks = $this->estoquesModel->getAll();
+        $stocks = $this->estoquesModel->getAll($this->userPermissionManager->stockIds());
         $produto = $result->fetch_assoc();
-        $quantidade_em_estoque = $this->productModel->quantityInStockById($id);
+        $quantidade_em_estoque = $this->productModel->quantityInStockById($id, $this->userPermissionManager->stockIds());
 
-        $where = "1 = 1 ";
+        $where = $this->userPermissionManager->movementFilter("t");
         if (isset($_GET["estoque"]) && $_GET["estoque"] != "") {
-            $estoque_ID = $_GET["estoque"];
-            $where .= "AND (from_stock_ID = $estoque_ID OR to_stock_ID = $estoque_ID)";
+            $estoque_ID = $this->requireStock($_GET["estoque"]);
+            $where .= " AND (from_stock_ID = $estoque_ID OR to_stock_ID = $estoque_ID)";
         }
 
         $transacoesData = $this->transacaoModel->getAllByProductId($id, $page, $where);
 
         $totalSalesGalpao = 0;
+        $totalSalesGalpao2 = 0;
         $totalSalesLoja = 0;
         $startDate = $_GET['startDate'] ?? date('Y-m-01'); // Padrão: primeiro dia do mês atual
         $endDate = $_GET['endDate'] ?? date('Y-m-d');     // Padrão: data atual
@@ -231,6 +240,7 @@ class ProdutosController extends _Controller
             CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST => "GET",
             CURLOPT_HTTPHEADER => [
+                ...$this->nestHeaders($fullNestJsUrl),
                 "User-Agent: PHP ProdutosController Sales"
             ],
         ]);
@@ -246,9 +256,9 @@ class ProdutosController extends _Controller
             $nestJsResponseData = json_decode($response, true);
 
             if (json_last_error() === JSON_ERROR_NONE) {
-                $totalSalesGalpao = $nestJsResponseData[1];
-                $totalSalesLoja = $nestJsResponseData[2];
-                $totalSalesGalpao2 = $nestJsResponseData[3];
+                $totalSalesGalpao = $nestJsResponseData[1] ?? 0;
+                $totalSalesLoja = $nestJsResponseData[2] ?? 0;
+                $totalSalesGalpao2 = $nestJsResponseData[3] ?? 0;
             } else {
                 error_log("Resposta NestJS inválida ou estrutura ausente para vendas: " . $response);
                 $mensagem_erro .= " Formato de dados de vendas inválido recebido do serviço externo.";
@@ -277,12 +287,12 @@ class ProdutosController extends _Controller
 
         // Filtro de importadora
         if (isset($_GET["importer"]) && $_GET["importer"] != "") {
-            $where .= " AND importer = \"" . htmlspecialchars($_GET["importer"]) . "\"";
+            $where .= " AND importer = \"" . $this->filterText($_GET["importer"]) . "\"";
         }
 
         // Filto de codigo
         if (isset($_GET["code"]) && $_GET["code"] != "") {
-            $where .= " AND `code` LIKE \"%" . htmlspecialchars($_GET["code"]) . "%\"";
+            $where .= " AND `code` LIKE \"%" . $this->filterText($_GET["code"]) . "%\"";
         }
 
         $page = 1;
@@ -291,6 +301,7 @@ class ProdutosController extends _Controller
         }
         $limit = 50;
 
+        $where .= " AND " . $this->userPermissionManager->stockFilter("pc.to_stock");
         $productResponse = $this->productModel->getAll($page, $limit, where: $where);
 
         return $this->view("Produtos/Arquivados",  [
@@ -310,7 +321,7 @@ class ProdutosController extends _Controller
         }
 
         $search = $_GET["search"];
-        $products = $this->productModel->findAllByCodeOrEan(htmlspecialchars($search));
+        $products = $this->productModel->findAllByCodeOrEan($search, 10, $this->userPermissionManager->stockFilter("pc.to_stock"));
 
         $products_arr = array();
         if ($products->num_rows > 0) {
@@ -338,8 +349,8 @@ class ProdutosController extends _Controller
                     exit(0);
                 }
 
-                $product_ID = $data["productId"];
-                $stock_ID = $data["stockId"];
+                $product_ID = (int) $data["productId"];
+                $stock_ID = $this->requireStock($data["stockId"]);
                 $location = $data["location"];
 
                 $this->productModel->changeLocation($product_ID, $stock_ID, $location);

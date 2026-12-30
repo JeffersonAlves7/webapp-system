@@ -28,6 +28,7 @@ class Lancamento
             throw new Exception("Essa operação já foi realizada. Aguarde alguns segundos e recarregue a página");
         }
 
+        $lote_container = $this->db->escapeString($lote_container);
         // Verificando se o lote container já existe no banco de dados
         $sql = "SELECT `ID` FROM `lote_container` WHERE `name` = '$lote_container'";
         $result = $this->db->query($sql);
@@ -162,6 +163,7 @@ class Lancamento
         $rescue_date,
         $observation
     ) {
+        $client_name = $this->db->escapeString($client_name);
         // Verificar se tem quantidade suficiente do produto para reservar
         $results = $this->db->query("SELECT * FROM quantity_in_stock WHERE 
             stock_ID = $stock_ID 
@@ -229,6 +231,12 @@ class Lancamento
             "reserves" => $reserves,
             "pageCount" => $pageCount
         ];
+    }
+
+    public function reserveStock(int $id)
+    {
+        $result = $this->db->query("SELECT stock_ID FROM reserves WHERE ID = $id AND confirmed = 0");
+        return $result->fetch_assoc()['stock_ID'] ?? null;
     }
 
     public function deleteReserve($id)
@@ -453,6 +461,8 @@ class Lancamento
         $localizacao,
         $observacao
     ) {
+        $localizacao = $this->db->escapeString($localizacao);
+        $observacao = $this->db->escapeString($observacao);
         $this->db->query("INSERT INTO `transferences` (`product_ID`, `quantity`, `from_stock_ID`, `to_stock_ID`, `location`, `observation`) 
             VALUES ($product_ID, $quantidade, $estoque_origem_ID, $estoque_destino_ID, '$localizacao', '$observacao')");
     }
@@ -465,8 +475,8 @@ class Lancamento
             $quantity = $product['quantity'];
             $from_stock_ID = $product['from_stock'];
             $to_stock_ID = $product['to_stock'];
-            $location = $product['location'];
-            $observation = $product['observation'];
+            $location = $this->db->escapeString($product['location']);
+            $observation = $this->db->escapeString($product['observation']);
 
             $query = "INSERT INTO `transferences` (`product_ID`, `quantity`, `from_stock_ID`, `to_stock_ID`, `location`, `observation`) 
             VALUES ($product_ID, $quantity, $from_stock_ID, $to_stock_ID, '$location', '$observation')";

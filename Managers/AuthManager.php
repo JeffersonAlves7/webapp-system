@@ -39,7 +39,7 @@ class AuthManager
     public static function getUser($model = null)
     {
         $id = filter_var($_COOKIE['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
-        if (!$id || !isset($_COOKIE['user_name']) || $_COOKIE['user_name'] === '') {
+        if (!$id || (int) ($_SESSION['auth_user_id'] ?? 0) !== $id || !isset($_COOKIE['user_name']) || $_COOKIE['user_name'] === '') {
             return null;
         }
 
@@ -64,6 +64,8 @@ class AuthManager
 
     public static function setUser($id, $email, $name)
     {
+        session_regenerate_id(true);
+        $_SESSION['auth_user_id'] = (int) $id;
         setcookie('user_id', $id, AuthManager::getCookieExpireTime(), '/');
         setcookie('user_email', $email ?? '', AuthManager::getCookieExpireTime(), '/');
         setcookie('user_name', $name, AuthManager::getCookieExpireTime(), '/');
@@ -71,6 +73,7 @@ class AuthManager
 
     public static function clearUser()
     {
+        unset($_SESSION['auth_user_id']);
         unset($_COOKIE['user_id'], $_COOKIE['user_email'], $_COOKIE['user_name']);
         setcookie('user_id', '', time() - 3600, '/');
         setcookie('user_email', '', time() - 3600, '/');
